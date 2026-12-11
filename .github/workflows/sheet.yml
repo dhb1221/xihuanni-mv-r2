@@ -1,0 +1,47 @@
+name: sheet
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'source run id'
+        required: true
+      tile:
+        description: 'cols x rows'
+        default: '3x6'
+jobs:
+  sheet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: download frames
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.run_id }}" -n preview-frames -D frames
+          ls frames | head -3
+          ls frames | wc -l
+      - name: montage
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          python3 - "${{ inputs.tile }}" <<'PY'
+          import sys, glob, os
+          from PIL import Image, ImageDraw
+          cols, rows = [int(x) for x in sys.argv[1].split('x')]
+          fs = sorted(glob.glob('frames/*.jpg'))
+          tw, th = 480, 270
+          sheet = Image.new('RGB', (tw*cols, th*rows), (20,20,20))
+          d = ImageDraw.Draw(sheet)
+          for i, f in enumerate(fs[:cols*rows]):
+              im = Image.open(f).convert('RGB').resize((tw,th))
+              x, y = (i % cols)*tw, (i//cols)*th
+              sheet.paste(im, (x,y))
+              d.text((x+6, y+5), os.path.basename(f)[:8], fill=(255,120,120))
+          sheet.save('out.jpg', quality=86)
+          print('sheet', sheet.size, os.path.getsize('out.jpg'))
+          PY
+          ls -la out.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-sheet
+          path: out.jpg
+          retention-days: 7
